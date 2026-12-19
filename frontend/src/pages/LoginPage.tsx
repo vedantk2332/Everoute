@@ -1,20 +1,92 @@
 import React, { useState } from 'react';
-import { ArrowRight, BatteryCharging, IndianRupee, MapPin, Radio, ShoppingBag, UserPlus } from 'lucide-react';
-import { BrandLogo } from '../components/BrandLogo';
+import {
+  ArrowRight,
+  BatteryCharging,
+  MapPin,
+  Route,
+  ShoppingBag,
+  Truck,
+  UserPlus,
+  Zap,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const FLEET_ACCOUNTS = [
-  { label: 'Manager', name: 'Priya Nair', detail: 'Supervision · Groups · Analytics · Sim', email: 'manager@everoute.io', badge: 'bg-emerald-50 text-emerald-700' },
-  { label: 'Rider · E1', name: 'Arjun Deshmukh', detail: 'Order #1041 · Dharampeth', email: 'rider1@everoute.io', badge: 'bg-blue-50 text-blue-700' },
-  { label: 'Rider · E2', name: 'Meera Joshi', detail: 'Order #1042 · Sadar', email: 'rider2@everoute.io', badge: 'bg-violet-50 text-violet-700' },
-  { label: 'Rider · E3', name: 'Kabir Kulkarni', detail: 'Invitation awaiting accept · E3', email: 'rider3@everoute.io', badge: 'bg-orange-50 text-orange-700' },
-  { label: 'Rider · E4', name: 'Ananya Sharma', detail: 'Available · High battery (91%)', email: 'rider4@everoute.io', badge: 'bg-green-50 text-green-700' },
-  { label: 'Rider · E5', name: 'Rohan Verma', detail: 'Low battery EV (18%)', email: 'rider5@everoute.io', badge: 'bg-rose-50 text-rose-700' },
+  {
+    label: 'Manager',
+    name: 'Priya Nair',
+    detail: 'Supervision · Dispatch · Analytics',
+    email: 'manager@everoute.io',
+    badge: 'bg-[#e9f4ec] text-[#286643]',
+  },
+  {
+    label: 'Rider · E1',
+    name: 'Arjun Deshmukh',
+    detail: 'Order #1041 · Dharampeth',
+    email: 'rider1@everoute.io',
+    badge: 'bg-[#eef1ed] text-[#35463d]',
+  },
+  {
+    label: 'Rider · E2',
+    name: 'Meera Joshi',
+    detail: 'Order #1042 · Sadar',
+    email: 'rider2@everoute.io',
+    badge: 'bg-[#eef1ed] text-[#35463d]',
+  },
+  {
+    label: 'Rider · E3',
+    name: 'Kabir Kulkarni',
+    detail: 'Awaiting accept · E3',
+    email: 'rider3@everoute.io',
+    badge: 'bg-[#fbf2dc] text-[#8a6316]',
+  },
+  {
+    label: 'Rider · E4',
+    name: 'Ananya Sharma',
+    detail: 'Available · 91% battery',
+    email: 'rider4@everoute.io',
+    badge: 'bg-[#e9f4ec] text-[#286643]',
+  },
+  {
+    label: 'Rider · E5',
+    name: 'Rohan Verma',
+    detail: 'Low battery · 18%',
+    email: 'rider5@everoute.io',
+    badge: 'bg-[#fbeae7] text-[#a63a2e]',
+  },
 ];
 
 const CUSTOMER_ACCOUNTS = [
-  { label: 'Customer', name: 'Riya Patel', detail: 'Demo User · +91 98230 11223', email: 'riya.customer@everoute.io' },
-  { label: 'Customer', name: 'Arav Deshpande', detail: 'Demo User · +91 98230 44556', email: 'arav.customer@everoute.io' },
+  {
+    label: 'Customer',
+    name: 'Riya Patel',
+    detail: 'Demo User · +91 98230 11223',
+    email: 'riya.customer@everoute.io',
+  },
+  {
+    label: 'Customer',
+    name: 'Arav Deshpande',
+    detail: 'Demo User · +91 98230 44556',
+    email: 'arav.customer@everoute.io',
+  },
+];
+
+const PLATFORM_FEATURES = [
+  {
+    icon: Truck,
+    title: 'Intelligent fleet management.',
+    desc: 'Unified visibility across vehicles, rider availability, and dispatch status.',
+  },
+  {
+    icon: BatteryCharging,
+    title: 'Battery-aware route optimization.',
+    desc: 'Enforces 20% safety reserves, payload limits, and energy-efficient batching.',
+  },
+  {
+    icon: MapPin,
+    title: 'Real-time delivery tracking.',
+    desc: 'Synchronized Nagpur maps connecting managers, EV riders, and customers.',
+  },
 ];
 
 export const LoginPage: React.FC = () => {
@@ -62,225 +134,506 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const switchPanel = (next: 'fleet' | 'customer') => {
+    setPanel(next);
+    setError(null);
+    if (next === 'fleet' && email.endsWith('.customer@everoute.io')) {
+      setEmail('manager@everoute.io');
+    } else if (next === 'customer' && !email.endsWith('.customer@everoute.io')) {
+      setEmail('riya.customer@everoute.io');
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#f7f8f6] px-6 py-8">
-      <div className="mx-auto max-w-6xl">
-        <BrandLogo />
-        <div className="mt-10 grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-5">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200">
-              <Radio className="h-3.5 w-3.5" />
-              3-Panel Real-Time EV Delivery Ecosystem
-            </span>
-            <h1 className="text-4xl font-bold tracking-tight text-slate-900 leading-[1.12]">
-              Intelligent EV Fleet Scheduling &amp; Live Delivery.
-            </h1>
-            <p className="text-sm leading-relaxed text-slate-600">
-              Connected <strong>Manager</strong>, <strong>EV Rider</strong>, and{' '}
-              <strong>Customer</strong> portals powered by one shared backend, smart battery-aware
-              rider assignment, and live WebSocket tracking — centered on{' '}
-              <strong>Nagpur, Maharashtra</strong>.
-            </p>
-            <div className="space-y-2.5 text-xs text-slate-700">
-              <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-emerald-600" /> Proximity grouping &amp; synchronized Nagpur maps</div>
-              <div className="flex items-center gap-2"><BatteryCharging className="h-4 w-4 text-emerald-600" /> 20% safety reserve &amp; smart EV rider matching</div>
-              <div className="flex items-center gap-2"><IndianRupee className="h-4 w-4 text-emerald-600" /> Real-time 3-window order lifecycle &amp; CO₂ impact</div>
-            </div>
+    <div className="min-h-screen bg-[#f6f7f2] text-[#16201b] lg:grid lg:grid-cols-12">
+      {/* ── LEFT COLUMN: Editorial Brand & Connected Route Schematic ── */}
+      <aside className="relative flex flex-col justify-between overflow-hidden bg-[#111d18] px-8 py-10 text-white sm:px-12 lg:col-span-5 lg:min-h-screen lg:px-12 lg:py-12 xl:px-16">
+        {/* Subtle technical route & grid illustration (static, restrained) */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 560 520"
+          fill="none"
+          className="pointer-events-none absolute -bottom-10 -right-12 h-[420px] w-[460px] opacity-65"
+        >
+          {/* Faint coordinate grid */}
+          <path
+            d="M40 120H540M40 200H540M40 280H540M40 360H540M40 440H540"
+            stroke="#243a31"
+            strokeWidth="1"
+            strokeDasharray="2 6"
+          />
+          <path
+            d="M120 40V500M220 40V500M320 40V500M420 40V500"
+            stroke="#243a31"
+            strokeWidth="1"
+            strokeDasharray="2 6"
+          />
+          {/* Subtle topographic contour arcs */}
+          <path
+            d="M-20 410C90 310 190 360 300 250C400 150 470 190 580 70"
+            stroke="#264236"
+            strokeWidth="1.25"
+          />
+          <path
+            d="M20 470C130 350 230 390 340 280C440 180 490 215 580 125"
+            stroke="#1f372d"
+            strokeWidth="1.25"
+          />
+          <path
+            d="M80 510C180 410 290 420 390 315C460 245 520 260 585 205"
+            stroke="#1c3027"
+            strokeWidth="1.25"
+          />
+          {/* Primary connected EV route (amber gold) */}
+          <path
+            d="M120 410L195 340L295 310L365 210L470 145"
+            stroke="#d8b35e"
+            strokeWidth="1.8"
+            strokeOpacity="0.8"
+          />
+          {/* Secondary spur route (muted sage) */}
+          <path
+            d="M195 340L230 245L320 200L365 210"
+            stroke="#6ea887"
+            strokeWidth="1.3"
+            strokeDasharray="5 5"
+            strokeOpacity="0.65"
+          />
+          <path
+            d="M295 310L390 345L455 275"
+            stroke="#6ea887"
+            strokeWidth="1.2"
+            strokeDasharray="4 6"
+            strokeOpacity="0.5"
+          />
+          {/* Route nodes */}
+          <circle cx="120" cy="410" r="9" stroke="#d8b35e" strokeWidth="1" strokeOpacity="0.35" />
+          <circle cx="120" cy="410" r="4" fill="#d8b35e" />
+          <circle cx="195" cy="340" r="4.5" fill="#111d18" stroke="#d8b35e" strokeWidth="1.8" />
+          <circle cx="295" cy="310" r="4.5" fill="#111d18" stroke="#d8b35e" strokeWidth="1.8" />
+          <circle cx="365" cy="210" r="5" fill="#111d18" stroke="#d8b35e" strokeWidth="2" />
+          <circle cx="470" cy="145" r="10" stroke="#d8b35e" strokeWidth="1" strokeOpacity="0.35" />
+          <circle cx="470" cy="145" r="4.5" fill="#d8b35e" />
+          <circle cx="230" cy="245" r="3" fill="#6ea887" fillOpacity="0.8" />
+          <circle cx="320" cy="200" r="3" fill="#6ea887" fillOpacity="0.8" />
+          <circle cx="390" cy="345" r="3" fill="#6ea887" fillOpacity="0.7" />
+          <circle cx="455" cy="275" r="3" fill="#6ea887" fillOpacity="0.7" />
+          {/* Minimal node labels */}
+          <text x="134" y="414" fill="#8ea398" fontSize="9.5" fontFamily="Inter, system-ui, sans-serif" letterSpacing="0.08em">
+            HUB · SITABULDI
+          </text>
+          <text x="378" y="213" fill="#c7d3cc" fontSize="9.5" fontFamily="Inter, system-ui, sans-serif" letterSpacing="0.08em">
+            E3 · ROUTE
+          </text>
+          <text x="392" y="131" fill="#d8b35e" fontSize="9.5" fontFamily="Inter, system-ui, sans-serif" letterSpacing="0.08em">
+            DHARAMPETH
+          </text>
+        </svg>
+
+        {/* Top Brand Mark (matches dashboard sidebar wordmark) */}
+        <div className="relative z-10 flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d8b35e] text-[#111d18] shadow-sm">
+            <Zap className="h-5 w-5 fill-[#111d18]/20 stroke-[2.5]" />
+          </span>
+          <span className="text-[21px] font-extrabold tracking-tight text-white">
+            EVEROUTE<span className="text-[#d8b35e]">.</span>
+          </span>
+        </div>
+
+        {/* Center Editorial Messaging */}
+        <div className="relative z-10 my-12 max-w-md space-y-6 lg:my-0">
+          <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#d8b35e]">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#d8b35e]" />
+            Nagpur EV Operations
           </div>
 
-          <div className="calm-card overflow-hidden lg:col-span-7">
-            {/* Portal Switcher: Manager/Rider vs Customer */}
-            <div className="grid grid-cols-2 border-b border-slate-100 bg-slate-50/70 p-1.5 gap-1.5">
-              <button
-                type="button"
-                onClick={() => { setPanel('fleet'); setError(null); }}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
-                  panel === 'fleet'
-                    ? 'bg-white text-slate-900 shadow-sm ring-1 ring-slate-200/80'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <Radio className="h-3.5 w-3.5 text-emerald-600" />
-                Manager &amp; Rider Login
-              </button>
-              <button
-                type="button"
-                onClick={() => { setPanel('customer'); setError(null); }}
-                className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition ${
-                  panel === 'customer'
-                    ? 'bg-slate-900 text-teal-300 shadow-sm'
-                    : 'text-slate-500 hover:text-slate-800'
-                }`}
-              >
-                <ShoppingBag className="h-3.5 w-3.5 text-teal-400" />
-                Customer / User Login
-              </button>
-            </div>
+          <div className="space-y-3">
+            <h1 className="text-[36px] font-bold tracking-tight text-white leading-[1.12] sm:text-[42px]">
+              Move smarter.
+              <br />
+              <span className="text-[#d8b35e]">Go further.</span>
+            </h1>
+            <p className="text-[15px] font-medium text-[#dce4df]">
+              Intelligent EV Fleet Scheduling &amp; Live Delivery.
+            </p>
+            <p className="text-sm leading-relaxed text-[#9cb0a5]">
+              A unified workspace connecting fleet managers, EV riders, and customers through
+              one shared dispatch engine, battery-health guardrails, and live route visibility.
+            </p>
+          </div>
 
-            {panel === 'fleet' ? (
-              <div className="p-6">
-                <h2 className="text-lg font-bold text-slate-900">Sign in to fleet workspace</h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  One-click accounts for testing Manager &amp; Rider workflows (password: <strong>demo123</strong>)
+          {/* 3 Feature Highlights */}
+          <div className="space-y-3.5 border-t border-white/10 pt-6">
+            {PLATFORM_FEATURES.map(({ icon: Icon, title, desc }) => (
+              <div key={title} className="flex items-start gap-3.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.05] text-[#d8b35e]">
+                  <Icon className="h-4 w-4" />
+                </span>
+                <div>
+                  <div className="text-[13px] font-semibold text-white">{title}</div>
+                  <div className="text-xs leading-relaxed text-[#92a69b]">{desc}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Bottom Subtle Metadata */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#7f9489]">
+          <span>Everoute Platform · Sitabuldi Hub, Nagpur</span>
+          <span className="inline-flex items-center gap-1.5">
+            <Route className="h-3.5 w-3.5 text-[#d8b35e]/80" />
+            Demo Telemetry Environment
+          </span>
+        </div>
+      </aside>
+
+      {/* ── RIGHT COLUMN: Floating Login Card ── */}
+      <main className="flex flex-col items-center justify-center px-5 py-10 sm:px-10 lg:col-span-7 lg:min-h-screen lg:px-12">
+        <div className="animate-card-enter w-full max-w-[540px] overflow-hidden rounded-2xl border border-[#e5e7df] bg-white shadow-[0_14px_40px_-20px_rgba(17,29,24,0.14)]">
+          {/* Role Tab Switcher */}
+          <div className="grid grid-cols-2 gap-1.5 border-b border-[#eceee7] bg-[#f6f7f2] p-1.5">
+            <button
+              type="button"
+              onClick={() => switchPanel('fleet')}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold transition-all duration-200 ${
+                panel === 'fleet'
+                  ? 'bg-[#14211b] text-white shadow-sm'
+                  : 'text-[#5b6961] hover:bg-white/60 hover:text-[#16201b]'
+              }`}
+            >
+              <Truck className={`h-3.5 w-3.5 ${panel === 'fleet' ? 'text-[#d8b35e]' : 'text-[#7b8880]'}`} />
+              Manager &amp; Rider Login
+            </button>
+            <button
+              type="button"
+              onClick={() => switchPanel('customer')}
+              className={`inline-flex items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-semibold transition-all duration-200 ${
+                panel === 'customer'
+                  ? 'bg-[#14211b] text-white shadow-sm'
+                  : 'text-[#5b6961] hover:bg-white/60 hover:text-[#16201b]'
+              }`}
+            >
+              <ShoppingBag className={`h-3.5 w-3.5 ${panel === 'customer' ? 'text-[#d8b35e]' : 'text-[#7b8880]'}`} />
+              Customer / User Login
+            </button>
+          </div>
+
+          {panel === 'fleet' ? (
+            <div className="p-6 sm:p-8 space-y-6">
+              <div>
+                <h2 className="text-xl font-bold tracking-tight text-[#16201b]">
+                  Sign in to fleet workspace
+                </h2>
+                <p className="mt-1 text-xs text-[#637069]">
+                  Select a demo account below or enter your credentials. Password:{' '}
+                  <span className="font-semibold text-[#2d3933]">demo123</span>
                 </p>
+              </div>
 
-                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {/* Manual Email & Password Form */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  doLogin(email, password);
+                }}
+                className="space-y-3.5"
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                      Email address
+                    </span>
+                    <input
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      type="email"
+                      required
+                      placeholder="name@everoute.io"
+                      className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                      Password
+                    </span>
+                    <input
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      type="password"
+                      required
+                      placeholder="Enter password"
+                      className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
+                    />
+                  </label>
+                </div>
+
+                <button
+                  disabled={submitting}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#14211b] px-4 text-xs font-semibold text-white transition hover:bg-[#1e3229] disabled:opacity-60"
+                >
+                  {submitting ? 'Signing in…' : 'Sign In'}
+                  {!submitting && <ArrowRight className="h-3.5 w-3.5 text-[#d8b35e]" />}
+                </button>
+              </form>
+
+              {error && (
+                <div className="rounded-xl border border-[#edc7c2] bg-[#fbeae7] px-3.5 py-2.5 text-xs font-medium text-[#8d3126]">
+                  {error}
+                </div>
+              )}
+
+              {/* Quick Demo Account Selector */}
+              <div className="space-y-2.5 border-t border-[#eceee7] pt-5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#727f78]">
+                    Quick demo accounts
+                  </span>
+                  <span className="text-[11px] text-[#839089]">One-click sign in</span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {FLEET_ACCOUNTS.map((acc) => (
                     <button
                       key={acc.email}
+                      type="button"
                       disabled={submitting}
-                      onClick={() => { setEmail(acc.email); setPassword('demo123'); doLogin(acc.email, 'demo123'); }}
-                      className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left transition hover:border-emerald-300 hover:bg-emerald-50/50 disabled:opacity-60"
+                      onClick={() => {
+                        setEmail(acc.email);
+                        setPassword('demo123');
+                        doLogin(acc.email, 'demo123');
+                      }}
+                      className="group flex items-center justify-between rounded-xl border border-[#e5e7df] bg-[#fafbf8] px-3.5 py-2.5 text-left transition hover:border-[#c9cec2] hover:bg-white disabled:opacity-60"
                     >
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="truncate text-sm font-bold text-slate-900">{acc.name}</span>
-                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${acc.badge}`}>{acc.label}</span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-xs font-semibold text-[#16201b]">
+                            {acc.name}
+                          </span>
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-semibold ${acc.badge}`}
+                          >
+                            {acc.label}
+                          </span>
                         </div>
-                        <div className="truncate text-[11px] text-slate-500">{acc.detail}</div>
+                        <div className="mt-0.5 truncate text-[11px] text-[#6d7a73]">
+                          {acc.detail}
+                        </div>
                       </div>
-                      <ArrowRight className="ml-2 h-4 w-4 shrink-0 text-slate-400" />
+                      <ArrowRight className="ml-2 h-3.5 w-3.5 shrink-0 text-[#9aa59f] transition group-hover:translate-x-0.5 group-hover:text-[#16201b]" />
                     </button>
                   ))}
                 </div>
-
-                <form onSubmit={(e) => { e.preventDefault(); doLogin(email, password); }} className="mt-4 grid grid-cols-1 gap-2 border-t border-slate-100 pt-4 sm:grid-cols-3">
-                  <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" required className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500" />
-                  <input value={password} onChange={(e) => setPassword(e.target.value)} type="password" required className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs outline-none focus:border-emerald-500" />
-                  <button disabled={submitting} className="rounded-xl bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60">
-                    {submitting ? 'Signing in…' : 'Sign In'}
-                  </button>
-                </form>
-                {error && <div className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</div>}
               </div>
-            ) : (
-              <div className="bg-gradient-to-br from-[#070d18] via-[#0b1324] to-[#08151b] p-6 text-slate-100">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h2 className="text-lg font-bold text-white">Everoute Customer Portal</h2>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Place live EV orders &amp; track your rider in real time
-                    </p>
-                  </div>
-                  <div className="inline-flex rounded-xl border border-white/10 bg-white/5 p-0.5 text-[11px] font-semibold">
-                    <button
-                      type="button"
-                      onClick={() => { setAuthMode('login'); setError(null); }}
-                      className={`rounded-lg px-3 py-1 transition ${authMode === 'login' ? 'bg-teal-400 text-slate-950' : 'text-slate-300 hover:text-white'}`}
-                    >
-                      Sign In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { setAuthMode('register'); setError(null); }}
-                      className={`inline-flex items-center gap-1 rounded-lg px-3 py-1 transition ${authMode === 'register' ? 'bg-teal-400 text-slate-950' : 'text-slate-300 hover:text-white'}`}
-                    >
-                      <UserPlus className="h-3 w-3" /> Register
-                    </button>
-                  </div>
+            </div>
+          ) : (
+            <div className="p-6 sm:p-8 space-y-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold tracking-tight text-[#16201b]">
+                    Customer portal
+                  </h2>
+                  <p className="mt-1 text-xs text-[#637069]">
+                    Place EV delivery orders and track your assigned rider live.
+                  </p>
                 </div>
+                <div className="inline-flex rounded-xl border border-[#e5e7df] bg-[#f6f7f2] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setError(null);
+                    }}
+                    className={`rounded-lg px-3 py-1.5 transition ${
+                      authMode === 'login'
+                        ? 'bg-white text-[#16201b] shadow-sm'
+                        : 'text-[#66736c] hover:text-[#16201b]'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setError(null);
+                    }}
+                    className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 transition ${
+                      authMode === 'register'
+                        ? 'bg-white text-[#16201b] shadow-sm'
+                        : 'text-[#66736c] hover:text-[#16201b]'
+                    }`}
+                  >
+                    <UserPlus className="h-3 w-3" /> Register
+                  </button>
+                </div>
+              </div>
 
-                {authMode === 'login' ? (
-                  <>
-                    <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {authMode === 'login' ? (
+                <>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      doLogin(email, password);
+                    }}
+                    className="space-y-3.5"
+                  >
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <label className="block space-y-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                          Email address
+                        </span>
+                        <input
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          type="email"
+                          placeholder="name@everoute.io"
+                          required
+                          className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
+                        />
+                      </label>
+                      <label className="block space-y-1.5">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                          Password
+                        </span>
+                        <input
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          type="password"
+                          placeholder="Enter password"
+                          required
+                          className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
+                        />
+                      </label>
+                    </div>
+                    <button
+                      disabled={submitting}
+                      className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#14211b] px-4 text-xs font-semibold text-white transition hover:bg-[#1e3229] disabled:opacity-60"
+                    >
+                      {submitting ? 'Signing in…' : 'Sign In'}
+                      {!submitting && <ArrowRight className="h-3.5 w-3.5 text-[#d8b35e]" />}
+                    </button>
+                  </form>
+
+                  <div className="space-y-2.5 border-t border-[#eceee7] pt-5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#727f78]">
+                        Demo customer accounts
+                      </span>
+                      <span className="text-[11px] text-[#839089]">Password: demo123</span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {CUSTOMER_ACCOUNTS.map((acc) => (
                         <button
                           key={acc.email}
+                          type="button"
                           disabled={submitting}
-                          onClick={() => doLogin(acc.email, 'demo123')}
-                          className="flex items-center justify-between rounded-xl border border-teal-400/20 bg-white/5 px-3.5 py-2.5 text-left transition hover:border-teal-400/60 hover:bg-teal-400/10 disabled:opacity-60"
+                          onClick={() => {
+                            setEmail(acc.email);
+                            setPassword('demo123');
+                            doLogin(acc.email, 'demo123');
+                          }}
+                          className="group flex items-center justify-between rounded-xl border border-[#e5e7df] bg-[#fafbf8] px-3.5 py-2.5 text-left transition hover:border-[#c9cec2] hover:bg-white disabled:opacity-60"
                         >
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-sm font-bold text-white">{acc.name}</span>
-                              <span className="shrink-0 rounded-full bg-teal-400/20 px-2 py-0.5 text-[10px] font-semibold text-teal-300">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-semibold text-[#16201b]">
+                                {acc.name}
+                              </span>
+                              <span className="shrink-0 rounded-full bg-[#e9f4ec] px-2 py-0.5 text-[9.5px] font-semibold text-[#286643]">
                                 {acc.label}
                               </span>
                             </div>
-                            <div className="truncate text-[11px] text-slate-400">{acc.detail}</div>
+                            <div className="mt-0.5 truncate text-[11px] text-[#6d7a73]">
+                              {acc.detail}
+                            </div>
                           </div>
-                          <ArrowRight className="ml-2 h-4 w-4 shrink-0 text-teal-400" />
+                          <ArrowRight className="ml-2 h-3.5 w-3.5 shrink-0 text-[#9aa59f] transition group-hover:translate-x-0.5 group-hover:text-[#16201b]" />
                         </button>
                       ))}
                     </div>
-
-                    <form onSubmit={(e) => { e.preventDefault(); doLogin(email, password); }} className="mt-4 grid grid-cols-1 gap-2 border-t border-white/10 pt-4 sm:grid-cols-3">
-                      <input
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        type="email"
-                        placeholder="Email address"
-                        required
-                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
-                      />
-                      <input
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        type="password"
-                        placeholder="Password"
-                        required
-                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
-                      />
-                      <button disabled={submitting} className="rounded-xl bg-gradient-to-r from-teal-400 to-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 hover:brightness-110 disabled:opacity-60">
-                        {submitting ? 'Signing in…' : 'Sign In'}
-                      </button>
-                    </form>
-                  </>
-                ) : (
-                  <form onSubmit={doRegister} className="mt-4 space-y-2.5">
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  </div>
+                </>
+              ) : (
+                <form onSubmit={doRegister} className="space-y-3.5">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                        Full name
+                      </span>
                       <input
                         value={regName}
                         onChange={(e) => setRegName(e.target.value)}
                         type="text"
                         placeholder="Full name"
                         required
-                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
+                        className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
                       />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                        Mobile number
+                      </span>
                       <input
                         value={regPhone}
                         onChange={(e) => setRegPhone(e.target.value)}
                         type="tel"
-                        placeholder="Mobile number (+91 ...)"
+                        placeholder="+91 ..."
                         required
-                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
+                        className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
                       />
-                    </div>
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                        Email address
+                      </span>
                       <input
                         value={regEmail}
                         onChange={(e) => setRegEmail(e.target.value)}
                         type="email"
-                        placeholder="Email address"
+                        placeholder="you@example.com"
                         required
-                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
+                        className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
                       />
+                    </label>
+                    <label className="block space-y-1.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#5f6d65]">
+                        Password
+                      </span>
                       <input
                         value={regPassword}
                         onChange={(e) => setRegPassword(e.target.value)}
                         type="password"
                         minLength={6}
-                        placeholder="Password (min 6 chars)"
+                        placeholder="Min 6 characters"
                         required
-                        className="rounded-xl border border-white/15 bg-white/5 px-3 py-2.5 text-xs text-white placeholder:text-slate-500 outline-none focus:border-teal-400"
+                        className="h-10 w-full rounded-xl border border-[#dfe2d9] bg-[#fafbf8] px-3.5 text-xs text-[#16201b] placeholder:text-[#8e9992] outline-none transition focus:border-[#253730] focus:bg-white focus:ring-2 focus:ring-[#253730]/10"
                       />
-                    </div>
-                    <button
-                      disabled={submitting}
-                      className="w-full rounded-xl bg-gradient-to-r from-teal-400 to-emerald-400 py-2.5 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-60"
-                    >
-                      {submitting ? 'Creating account…' : 'Create Customer Account'}
-                    </button>
-                  </form>
-                )}
+                    </label>
+                  </div>
+                  <button
+                    disabled={submitting}
+                    className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#d8b35e] px-4 text-xs font-semibold text-[#111d18] transition hover:bg-[#c9a24b] disabled:opacity-60"
+                  >
+                    {submitting ? 'Creating account…' : 'Create Customer Account'}
+                  </button>
+                </form>
+              )}
 
-                {error && <div className="mt-3 rounded-lg border border-rose-400/30 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-200">{error}</div>}
-                <p className="mt-3 text-[10px] text-slate-500">Demo customer password: <strong className="text-slate-300">demo123</strong></p>
-              </div>
-            )}
-          </div>
+              {error && (
+                <div className="rounded-xl border border-[#edc7c2] bg-[#fbeae7] px-3.5 py-2.5 text-xs font-medium text-[#8d3126]">
+                  {error}
+                </div>
+              )}
+            </div>
+          )}
         </div>
-      </div>
+
+        <p className="mt-6 text-center text-[11px] text-[#7a867f]">
+          Protected by role-based JWT authentication · Manager, Rider &amp; Customer workspaces
+        </p>
+      </main>
     </div>
   );
 };

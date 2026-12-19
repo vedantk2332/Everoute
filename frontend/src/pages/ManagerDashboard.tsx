@@ -1,19 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Activity,
   AlertTriangle,
+  ArrowRight,
   BarChart3,
+  BatteryCharging,
+  Bell,
+  Calendar,
   CheckCircle2,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Eye,
   Layers,
-  LayoutDashboard,
+  LayoutGrid,
   LogOut,
+  MapPin,
   Menu,
-  PlugZap,
+  Route,
+  Search,
   Sparkles,
   Truck,
   X,
@@ -23,8 +27,11 @@ import {
 import { api } from '../api';
 import { BatteryPanel } from '../components/BatteryPanel';
 import { ChargingReliabilityView } from '../components/command/ChargingReliabilityView';
+import { DeliveryFlowIntelligence } from '../components/command/DeliveryFlowIntelligence';
 import { FleetStatusWorkspace } from '../components/command/FleetStatusWorkspace';
 import { PerformanceAnalyticsView } from '../components/command/PerformanceAnalyticsView';
+import { RouteOptimizationView } from '../components/command/RouteOptimizationView';
+import { FleetMap } from '../components/FleetMap';
 import { LiveOperationsDrawer, type DrawerSection } from '../components/LiveOperationsDrawer';
 import { ManagerCustomerOrdersPanel } from '../components/ManagerCustomerOrdersPanel';
 import { StatusBadge } from '../components/StatusBadge';
@@ -36,17 +43,20 @@ import type {
   CommandAnalyticsResponse,
   DashboardData,
   ManagerCustomerOverview,
+  SimVehicle,
+  SmartDispatchResponse,
   StationReliabilityOverview,
-  StationStatus,
 } from '../types';
 import { RiderDashboard } from './RiderDashboard';
 
 type NavSection =
-  | 'command'
-  | 'orders'
+  | 'overview'
+  | 'tracking'
   | 'fleet'
+  | 'routing'
   | 'charging'
-  | 'analytics';
+  | 'analytics'
+  | 'orders';
 
 interface PriorityAlertItem {
   id: string;
@@ -58,26 +68,74 @@ interface PriorityAlertItem {
   targetSection: NavSection;
 }
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'command', label: 'Command Centre', icon: LayoutDashboard },
-  { id: 'orders', label: 'Orders & Deliveries', icon: Layers },
+const WORKSPACE_NAV: {
+  id: NavSection;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'overview', label: 'Overview', icon: LayoutGrid },
+  { id: 'tracking', label: 'Live Tracking', icon: MapPin },
   { id: 'fleet', label: 'Fleet Management', icon: Truck },
-  { id: 'charging', label: 'Charging Reliability', icon: PlugZap },
-  { id: 'analytics', label: 'Performance Analytics', icon: BarChart3 },
+  { id: 'routing', label: 'Route Optimization', icon: Route },
+  { id: 'charging', label: 'Battery & Charging', icon: BatteryCharging },
 ];
+
+const ADMIN_NAV: {
+  id: NavSection;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'orders', label: 'Orders & Deliveries', icon: Layers },
+];
+
+const ALL_NAV = [...WORKSPACE_NAV, ...ADMIN_NAV];
+
+function initialsFor(name?: string): string {
+  if (!name) return 'FM';
+  const parts = name.trim().split(/\s+/);
+  return (parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '');
+}
+
+function getVehicleLocationText(v: SimVehicle): string {
+  if (v.current_location?.label) return v.current_location.label;
+  if (v.current_location?.name) return v.current_location.name;
+  if (v.current_location?.address) return v.current_location.address;
+  if (v.destination?.label) return v.destination.label;
+  return 'Sitabuldi Hub';
+}
+
+function getTrackingPill(v: SimVehicle, hasSlot: boolean): {
+  label: 'On route' | 'Charging' | 'Needs attention' | 'Available';
+  cls: string;
+  dot: string;
+} {
+  if (v.low_battery_warning || v.status === 'Maintenance') {
+    return { label: 'Needs attention', cls: 'bg-[#fbeae7] text-[#a63a2e]', dot: 'bg-[#c0483a]' };
+  }
+  if (v.status === 'Charging' || (hasSlot && v.status !== 'On Delivery' && v.status !== 'Assigned')) {
+    return { label: 'Charging', cls: 'bg-[#fbf2dc] text-[#946b18]', dot: 'bg-[#c5962c]' };
+  }
+  if (v.status === 'On Delivery' || v.status === 'Assigned') {
+    return { label: 'On route', cls: 'bg-[#e9f4ec] text-[#286643]', dot: 'bg-[#2f7d52]' };
+  }
+  return { label: 'Available', cls: 'bg-[#e9f4ec] text-[#286643]', dot: 'bg-[#2f7d52]' };
+}
 
 export const ManagerDashboard: React.FC = () => {
   const { user, logout } = useAuth();
 
-  const [section, setSection] = useState<NavSection>('command');
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [section, setSection] = useState<NavSection>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [globalSearch, setGlobalSearch] = useState('');
+  const [trackingFilter, setTrackingFilter] = useState<'ALL' | 'On route' | 'Charging' | 'Needs attention' | 'Available'>('ALL');
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [customerOverview, setCustomerOverview] = useState<ManagerCustomerOverview | null>(null);
   const [stationOverview, setStationOverview] = useState<StationReliabilityOverview | null>(null);
   const [backupPlans, setBackupPlans] = useState<BackupPlanRecord[]>([]);
   const [cmdAnalytics, setCmdAnalytics] = useState<CommandAnalyticsResponse | null>(null);
+  const [dispatchEval, setDispatchEval] = useState<SmartDispatchResponse | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [overridePick, setOverridePick] = useState<Record<string, string>>({});
@@ -89,6 +147,7 @@ export const ManagerDashboard: React.FC = () => {
   const [banner, setBanner] = useState<{ text: string; tone: 'ok' | 'warn' | 'err' } | null>(null);
   const [previewEv, setPreviewEv] = useState<string | null>(null);
   const pollInFlightRef = useRef(false);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const openLiveDrawer = useCallback((focus?: DrawerSection) => {
     if (focus) setLiveDrawerFocus(focus);
@@ -104,18 +163,20 @@ export const ManagerDashboard: React.FC = () => {
 
   const refresh = useCallback(async () => {
     try {
-      const [d, c, st, bp, an] = await Promise.all([
+      const [d, c, st, bp, an, dp] = await Promise.all([
         api.dashboard(),
         api.managerCustomerOrders().catch(() => null),
         api.commandStations().catch(() => null),
         api.commandBackupPlans().catch(() => null),
         api.commandAnalytics().catch(() => null),
+        api.commandDispatch().catch(() => null),
       ]);
       setData(d);
       if (c) setCustomerOverview(c);
       if (st) setStationOverview(st);
       if (bp) setBackupPlans(bp.plans);
       if (an) setCmdAnalytics(an);
+      if (dp) setDispatchEval(dp);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Unable to sync fleet', 'err');
     }
@@ -124,6 +185,17 @@ export const ManagerDashboard: React.FC = () => {
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     const ms = data?.simulation.running ? Math.round((data.simulation.tick_interval_seconds || 1.6) * 1000) : 4500;
@@ -162,7 +234,8 @@ export const ManagerDashboard: React.FC = () => {
                       ...v,
                       progress_percent: d.progress_percent ?? v.progress_percent,
                       remaining_distance_km: d.remaining_distance_km ?? v.remaining_distance_km,
-                      current_battery_percent: typeof d.battery_percent === 'number' ? d.battery_percent : v.current_battery_percent,
+                      current_battery_percent:
+                        typeof d.battery_percent === 'number' ? d.battery_percent : v.current_battery_percent,
                       current_location: {
                         ...v.current_location,
                         lat: d.lat ?? v.current_location.lat,
@@ -184,7 +257,10 @@ export const ManagerDashboard: React.FC = () => {
 
   useRealtime(handleManagerWs, Boolean(user));
 
-  const act = async (fn: () => Promise<{ message?: string; dashboard?: DashboardData | null }>, tone: 'ok' | 'warn' = 'ok') => {
+  const act = async (
+    fn: () => Promise<{ message?: string; dashboard?: DashboardData | null }>,
+    tone: 'ok' | 'warn' = 'ok'
+  ) => {
     setBusy(true);
     try {
       const res = await fn();
@@ -199,7 +275,7 @@ export const ManagerDashboard: React.FC = () => {
     }
   };
 
-  // Build real, live-derived Priority Alerts
+  // Live-derived priority alerts
   const priorityAlerts: PriorityAlertItem[] = useMemo(() => {
     const list: PriorityAlertItem[] = [];
     if (!data) return list;
@@ -275,6 +351,29 @@ export const ManagerDashboard: React.FC = () => {
     return list;
   }, [data, stationOverview, backupPlans, customerOverview]);
 
+  const trackingVehicles = useMemo(() => {
+    if (!data) return [];
+    const q = globalSearch.trim().toLowerCase();
+    return data.vehicles
+      .map((v) => {
+        const hasSlot = data.charging_schedules.some(
+          (s) => s.vehicle_code === v.code && (s.status === 'Scheduled' || s.status === 'Charging')
+        );
+        const pill = getTrackingPill(v, hasSlot);
+        const loc = getVehicleLocationText(v);
+        return { v, pill, loc };
+      })
+      .filter(({ v, pill, loc }) => {
+        if (trackingFilter !== 'ALL' && pill.label !== trackingFilter) return false;
+        if (!q) return true;
+        return (
+          v.code.toLowerCase().includes(q) ||
+          v.rider_name.toLowerCase().includes(q) ||
+          loc.toLowerCase().includes(q)
+        );
+      });
+  }, [data, trackingFilter, globalSearch]);
+
   if (previewEv) {
     return (
       <RiderDashboard
@@ -289,35 +388,58 @@ export const ManagerDashboard: React.FC = () => {
 
   if (!data) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0b1220] text-sm font-medium text-cyan-300">
-        Loading Everoute Command Centre…
+      <div className="flex min-h-screen items-center justify-center bg-[#111d18] text-sm font-medium text-[#d8b35e]">
+        Loading Everoute Fleet Workspace…
       </div>
     );
   }
 
+  const totalVehicles = data.vehicles.length;
+  const activeVehicles = data.vehicles.filter(
+    (v) => v.status === 'On Delivery' || v.status === 'Assigned' || v.status === 'Available'
+  ).length;
+  const activePct = totalVehicles > 0 ? Math.round((activeVehicles / totalVehicles) * 100) : 0;
+  const avgBattery =
+    totalVehicles > 0
+      ? Math.round(data.vehicles.reduce((sum, v) => sum + v.current_battery_percent, 0) / totalVehicles)
+      : 0;
+  const totalDistanceKm = Number(
+    data.vehicles.reduce((sum, v) => sum + (v.distance_travelled_km || 0) + (v.total_distance_km || 0), 0).toFixed(1)
+  );
+  const distanceSavedKm = Number((data.analytics.total_distance_saved_km ?? 0).toFixed(1));
+  const routeReductionPct = data.analytics.route_reduction_pct ?? 0;
+
   const unassignedGroups = data.groups.filter((g) => !g.vehicle_code);
-  const activeDeliveriesCount =
-    data.vehicles.filter((v) => v.status === 'On Delivery').length + (customerOverview?.stats.active || 0);
-  const pendingOrdersCount = data.analytics.pending_orders + (customerOverview?.stats.pending_assignment || 0);
-  const availableRidersCount = data.riders.filter((r) => r.availability === 'Available').length;
-  const criticalCount = priorityAlerts.filter((a) => a.severity === 'CRITICAL').length;
-  const currentTitle = NAV_ITEMS.find((n) => n.id === section)?.label || 'Command Centre';
+  const currentTitle = ALL_NAV.find((n) => n.id === section)?.label || 'Overview';
   const pendingCustBadge = customerOverview
     ? customerOverview.stats.pending_assignment + customerOverview.stats.assigned + customerOverview.stats.active
     : 0;
-  const pendingBackupCount = backupPlans.filter((p) => p.status === 'PENDING_APPROVAL').length;
+  const unreadNotifCount = (customerOverview?.unread_count || 0) + priorityAlerts.filter((a) => a.severity === 'CRITICAL').length;
+  const todayLabel = new Date().toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+  });
+
+  const handleGlobalSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!globalSearch.trim()) return;
+    if (section === 'overview' || section === 'analytics') {
+      setSection('fleet');
+    }
+  };
 
   return (
-    <div className="flex min-h-screen bg-[#f4f6f8] text-slate-900">
+    <div className="flex min-h-screen bg-[#f6f7f2] text-[#16201b]">
       {/* Live Toast */}
       {banner && (
         <div
-          className={`fixed bottom-5 left-5 z-[80] max-w-md rounded-xl border px-4 py-3 text-xs font-semibold shadow-xl ${
+          className={`fixed bottom-5 left-5 z-[80] max-w-md rounded-2xl border px-4 py-3 text-xs font-semibold shadow-xl ${
             banner.tone === 'ok'
-              ? 'border-emerald-200 bg-white text-emerald-800'
+              ? 'border-[#c5dfcc] bg-white text-[#286643]'
               : banner.tone === 'warn'
-              ? 'border-amber-200 bg-amber-50 text-amber-900'
-              : 'border-rose-300 bg-rose-50 text-rose-800'
+              ? 'border-[#ead9ab] bg-[#fbf7e9] text-[#856013]'
+              : 'border-[#edc7c2] bg-[#fbeae7] text-[#8d3126]'
           }`}
         >
           {banner.text}
@@ -326,26 +448,44 @@ export const ManagerDashboard: React.FC = () => {
 
       {/* Alert Detail Modal */}
       {selectedAlert && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-[2px]" onClick={() => setSelectedAlert(null)}>
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-5 shadow-2xl space-y-3" onClick={(e) => e.stopPropagation()}>
+        <div
+          className="fixed inset-0 z-[75] flex items-center justify-center bg-black/40 p-4 backdrop-blur-[2px]"
+          onClick={() => setSelectedAlert(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-[#e5e7df] bg-white p-5 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${
-                  selectedAlert.severity === 'CRITICAL' ? 'bg-rose-100 text-rose-700'
-                  : selectedAlert.severity === 'WARNING' ? 'bg-amber-100 text-amber-800'
-                  : 'bg-cyan-100 text-cyan-800'
-                }`}>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                    selectedAlert.severity === 'CRITICAL'
+                      ? 'bg-[#fbeae7] text-[#a63a2e]'
+                      : selectedAlert.severity === 'WARNING'
+                      ? 'bg-[#fbf2dc] text-[#946b18]'
+                      : 'bg-[#e9f4ec] text-[#286643]'
+                  }`}
+                >
                   {selectedAlert.severity} · {selectedAlert.entity}
                 </span>
-                <h3 className="mt-2 text-sm font-bold text-slate-900">{selectedAlert.title}</h3>
+                <h3 className="mt-2 text-sm font-bold text-[#16201b]">{selectedAlert.title}</h3>
               </div>
-              <button type="button" onClick={() => setSelectedAlert(null)} className="rounded p-1 text-slate-400 hover:bg-slate-100">
+              <button
+                type="button"
+                onClick={() => setSelectedAlert(null)}
+                className="rounded-lg p-1 text-[#7b8780] hover:bg-[#f2f4ee]"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <p className="text-xs leading-relaxed text-slate-600">{selectedAlert.impact}</p>
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-3">
-              <button type="button" onClick={() => setSelectedAlert(null)} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">
+            <p className="text-xs leading-relaxed text-[#5d6a63]">{selectedAlert.impact}</p>
+            <div className="flex justify-end gap-2 border-t border-[#eceee7] pt-3">
+              <button
+                type="button"
+                onClick={() => setSelectedAlert(null)}
+                className="rounded-xl border border-[#e5e7df] px-3 py-1.5 text-xs font-semibold text-[#4f5d56] hover:bg-[#f6f7f2]"
+              >
                 Close
               </button>
               <button
@@ -354,7 +494,7 @@ export const ManagerDashboard: React.FC = () => {
                   setSection(selectedAlert.targetSection);
                   setSelectedAlert(null);
                 }}
-                className="rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+                className="rounded-xl bg-[#14211b] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1e3229]"
               >
                 {selectedAlert.actionLabel}
               </button>
@@ -363,108 +503,142 @@ export const ManagerDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Desktop Left Vertical Sidebar (Deep Navy / Charcoal) */}
-      <aside
-        className={`hidden shrink-0 flex-col border-r border-slate-800 bg-[#0b1220] text-slate-300 transition-all duration-200 lg:flex ${
-          sidebarCollapsed ? 'w-[72px]' : 'w-[244px]'
-        }`}
-      >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-4">
-          {!sidebarCollapsed && (
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-slate-950 font-black">
-                <Zap className="h-4 w-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-extrabold tracking-wide text-white leading-none">EVERROUTE</div>
-                <div className="mt-0.5 truncate text-[9px] font-medium uppercase tracking-widest text-cyan-400">
-                  Command Centre
-                </div>
-              </div>
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            aria-label="Toggle sidebar"
-            className="flex h-7 w-7 items-center justify-center rounded-md border border-white/10 bg-white/5 text-slate-400 hover:bg-white/10 hover:text-white"
-          >
-            {sidebarCollapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronLeft className="h-3.5 w-3.5" />}
-          </button>
+      {/* ── DARK FOREST-GREEN LEFT SIDEBAR (Exact Reference Aesthetic) ── */}
+      <aside className="hidden w-[240px] shrink-0 flex-col bg-[#111d18] text-[#cdd6d0] lg:flex">
+        {/* Brand Wordmark */}
+        <div className="flex h-[74px] items-center gap-3 px-5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#d8b35e] text-[#111d18] shadow-sm">
+            <Zap className="h-5 w-5 fill-[#111d18]/20 stroke-[2.5]" />
+          </span>
+          <span className="text-[19px] font-extrabold tracking-tight text-white">
+            EVEROUTE<span className="text-[#d8b35e]">.</span>
+          </span>
         </div>
 
-        <nav className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            const badge =
-              item.id === 'orders'
-                ? pendingCustBadge
-                : item.id === 'charging'
-                ? (stationOverview?.summary.reported_faulty || 0) + pendingBackupCount
-                : 0;
+        <nav className="flex-1 overflow-y-auto px-3 pb-4 space-y-6">
+          {/* WORKSPACE GROUP */}
+          <div>
+            <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7c9186]">
+              Workspace
+            </div>
+            <div className="space-y-0.5">
+              {WORKSPACE_NAV.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                const liveCount =
+                  item.id === 'charging'
+                    ? (stationOverview?.summary.reported_faulty || 0) +
+                      backupPlans.filter((p) => p.status === 'PENDING_APPROVAL').length
+                    : 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition ${
+                      active
+                        ? 'bg-[#253730] text-white'
+                        : 'text-[#c2cdc6] hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`h-[17px] w-[17px] shrink-0 ${
+                          active ? 'text-[#d8b35e]' : 'text-[#8da096]'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {liveCount > 0 && (
+                      <span className="rounded-full bg-[#d8b35e]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#e2c26d] tabular-nums">
+                        {liveCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                title={sidebarCollapsed ? item.label : undefined}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-xs font-medium transition ${
-                  active
-                    ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/30'
-                    : 'text-slate-400 hover:bg-white/5 hover:text-white'
-                }`}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-emerald-400' : 'text-slate-500'}`} />
-                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                </span>
-                {!sidebarCollapsed && badge > 0 && (
-                  <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9.5px] font-bold text-cyan-300 tabular-nums">
-                    {badge}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+          {/* INSIGHTS & ADMIN GROUP */}
+          <div>
+            <div className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7c9186]">
+              Insights &amp; Admin
+            </div>
+            <div className="space-y-0.5">
+              {ADMIN_NAV.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                const liveCount = item.id === 'orders' ? pendingCustBadge : 0;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSection(item.id)}
+                    className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-medium transition ${
+                      active
+                        ? 'bg-[#253730] text-white'
+                        : 'text-[#c2cdc6] hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`h-[17px] w-[17px] shrink-0 ${
+                          active ? 'text-[#d8b35e]' : 'text-[#8da096]'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {liveCount > 0 && (
+                      <span className="rounded-full bg-[#d8b35e]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#e2c26d] tabular-nums">
+                        {liveCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </nav>
 
-        <div className="border-t border-white/10 p-3">
-          {!sidebarCollapsed && (
-            <button
-              type="button"
-              onClick={() => setPreviewEv('E3')}
-              className="mb-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/5 py-2 text-[11px] font-semibold text-slate-200 hover:bg-white/10"
-            >
-              <Eye className="h-3.5 w-3.5 text-cyan-400" /> Preview Rider View
-            </button>
-          )}
+        {/* Subtle Footer Actions */}
+        <div className="border-t border-white/10 p-3 space-y-1.5">
+          <button
+            type="button"
+            onClick={() => setPreviewEv('E3')}
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-white/[0.06] py-2 text-xs font-medium text-[#d5ded8] hover:bg-white/[0.1]"
+          >
+            <Eye className="h-3.5 w-3.5 text-[#d8b35e]" /> Preview Rider View
+          </button>
           <button
             type="button"
             onClick={logout}
-            title="Sign out"
-            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-white/10 py-2 text-[11px] font-semibold text-slate-400 hover:border-rose-400/40 hover:bg-rose-500/10 hover:text-rose-200"
+            className="flex w-full items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-medium text-[#8fa197] hover:bg-white/[0.06] hover:text-white"
           >
-            <LogOut className="h-3.5 w-3.5" />
-            {!sidebarCollapsed && 'Sign out'}
+            <LogOut className="h-3.5 w-3.5" /> Sign out
           </button>
         </div>
       </aside>
 
-      {/* Mobile Sidebar Overlay */}
+      {/* Mobile Navigation Drawer */}
       {mobileNavOpen && (
         <div className="fixed inset-0 z-[70] flex lg:hidden">
-          <div className="fixed inset-0 bg-slate-950/50" onClick={() => setMobileNavOpen(false)} />
-          <div className="relative z-10 flex w-64 flex-col bg-[#0b1220] p-4 text-slate-200">
+          <div className="fixed inset-0 bg-black/50" onClick={() => setMobileNavOpen(false)} />
+          <div className="relative z-10 flex w-64 flex-col bg-[#111d18] p-4 text-[#cdd6d0]">
             <div className="mb-5 flex items-center justify-between">
-              <span className="text-sm font-extrabold tracking-wide text-white">EVERROUTE</span>
-              <button type="button" onClick={() => setMobileNavOpen(false)} className="text-slate-400 hover:text-white">
+              <span className="text-base font-extrabold tracking-tight text-white">
+                EVEROUTE<span className="text-[#d8b35e]">.</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen(false)}
+                className="text-[#8da096] hover:text-white"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
-            <nav className="space-y-1 flex-1">
-              {NAV_ITEMS.map((item) => {
+            <nav className="flex-1 space-y-1 overflow-y-auto">
+              {ALL_NAV.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -474,8 +648,8 @@ export const ManagerDashboard: React.FC = () => {
                       setSection(item.id);
                       setMobileNavOpen(false);
                     }}
-                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium ${
-                      section === item.id ? 'bg-emerald-500/20 text-emerald-300' : 'text-slate-400 hover:bg-white/5 hover:text-white'
+                    className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-medium ${
+                      section === item.id ? 'bg-[#253730] text-white' : 'text-[#c2cdc6] hover:bg-white/5'
                     }`}
                   >
                     <Icon className="h-4 w-4" />
@@ -484,296 +658,524 @@ export const ManagerDashboard: React.FC = () => {
                 );
               })}
             </nav>
-            <button type="button" onClick={logout} className="mt-4 flex items-center justify-center gap-1.5 rounded-lg border border-white/10 py-2 text-xs text-slate-300">
+            <button
+              type="button"
+              onClick={logout}
+              className="mt-4 flex items-center justify-center gap-1.5 rounded-xl border border-white/10 py-2 text-xs text-[#cdd6d0]"
+            >
               <LogOut className="h-3.5 w-3.5" /> Sign out
             </button>
           </div>
         </div>
       )}
 
-      {/* Main Content Area */}
+      {/* ── MAIN WORKSPACE COLUMN ── */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Compact Top Command Header */}
-        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 sm:px-6">
+        {/* Clean Top Breadcrumb / Search / Profile Header */}
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-[#e5e7df] bg-[#f6f7f2]/95 px-4 backdrop-blur sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 lg:hidden"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#e5e7df] bg-white text-[#2a3630] lg:hidden"
               aria-label="Open menu"
             >
               <Menu className="h-4 w-4" />
             </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-bold tracking-tight text-slate-900 sm:text-base">
-                {currentTitle}
-              </h1>
-              <p className="hidden text-[10.5px] text-slate-500 sm:block">
-                Intelligent EV Fleet Command Centre · Nagpur Hub
-              </p>
+            <div className="flex items-center gap-2 text-xs sm:text-[13px] min-w-0">
+              <span className="text-[#7a867f] hidden sm:inline">Workspace</span>
+              <span className="text-[#b0b8b2] hidden sm:inline">&rsaquo;</span>
+              <span className="truncate font-semibold text-[#16201b]">{currentTitle}</span>
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <span
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[10.5px] font-semibold ${
-                criticalCount > 0
-                  ? 'border-rose-200 bg-rose-50 text-rose-700'
-                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              }`}
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
+            <form onSubmit={handleGlobalSearchSubmit} className="relative hidden md:block">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#7f8b84]" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                placeholder="Search anything..."
+                className="h-9 w-60 rounded-xl border border-[#e5e7df] bg-white pl-9 pr-14 text-xs text-[#16201b] placeholder:text-[#8b968f] focus:border-[#253730] focus:outline-none"
+              />
+              <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded border border-[#e5e7df] bg-[#f6f7f2] px-1.5 py-0.5 text-[10px] font-medium text-[#707d76]">
+                Ctrl K
+              </span>
+            </form>
+
+            <button
+              type="button"
+              onClick={() => openLiveDrawer('activity')}
+              aria-label="Notifications"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#e5e7df] bg-white text-[#34423b] hover:bg-[#fafbf8]"
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${criticalCount > 0 ? 'bg-rose-500' : 'bg-emerald-500'} animate-pulse-soft`} />
-              {criticalCount > 0 ? `${criticalCount} Critical Alert${criticalCount === 1 ? '' : 's'}` : 'Systems Nominal'}
-            </span>
-
-            <span className="hidden md:inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800">
-              Simulated Demo Environment
-            </span>
-
-            <div className="hidden h-6 w-px bg-slate-200 sm:block" />
-
-            <div className="hidden text-right sm:block">
-              <div className="text-xs font-semibold text-slate-900 leading-tight">{user?.name}</div>
-              <div className="text-[10px] text-slate-500">Fleet Manager</div>
-            </div>
+              <Bell className="h-4 w-4" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#c0483a] ring-2 ring-white" />
+              )}
+            </button>
 
             <button
               type="button"
               onClick={logout}
-              className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-200 px-2.5 text-xs font-semibold text-slate-600 hover:border-rose-200 hover:text-rose-600"
+              title={`${user?.name || 'Manager'} · Click to sign out`}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#e4ebe3] text-xs font-bold text-[#192b22] ring-1 ring-[#d3ddd2] hover:bg-[#d7e2d5]"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              {initialsFor(user?.name)}
             </button>
           </div>
         </header>
 
-        {/* Workspace Container */}
-        <main className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 p-4 sm:p-6 pb-16">
-          {/* ── COMMAND CENTRE OVERVIEW (NO MAP — Intelligence Focus) ── */}
-          {section === 'command' && (
+        {/* Scrollable Content */}
+        <main className="mx-auto w-full max-w-[1400px] flex-1 space-y-6 p-4 sm:p-8 pb-16">
+          {/* ══════════════════ OVERVIEW (Reference Screenshot 1) ══════════════════ */}
+          {section === 'overview' && (
             <>
-              {/* Operational Overview Strip (varied visual hierarchy, NOT identical stat cards) */}
-              <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-                <div className="grid grid-cols-2 divide-y divide-slate-100 sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
-                  <div className="p-4">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Total EVs</div>
-                    <div className="mt-1 flex items-baseline gap-1.5">
-                      <span className="text-2xl font-bold text-slate-900 tabular-nums">{data.vehicles.length}</span>
-                      <span className="text-[10.5px] font-medium text-slate-400">E1–E5</span>
-                    </div>
+              {/* Title Row */}
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-[30px] font-bold tracking-tight text-[#16201b] leading-tight">
+                    Fleet overview
+                  </h1>
+                  <p className="mt-1 text-sm text-[#637069]">
+                    Here&apos;s what&apos;s happening across your fleet today.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="inline-flex h-10 items-center gap-2 rounded-xl border border-[#e5e7df] bg-white px-3.5 text-xs font-medium text-[#2d3933]">
+                    <Calendar className="h-3.5 w-3.5 text-[#7c8881]" />
+                    {todayLabel}
                   </div>
-                  <div className="p-4 bg-slate-50/40">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-700">Active Deliveries</div>
-                    <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">{activeDeliveriesCount}</div>
-                  </div>
-                  <div className="p-4">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Pending Orders</div>
-                    <div className="mt-1 text-2xl font-bold text-amber-700 tabular-nums">{pendingOrdersCount}</div>
-                  </div>
-                  <div className="p-4">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Available Riders</div>
-                    <div className="mt-1 text-2xl font-bold text-emerald-700 tabular-nums">
-                      {availableRidersCount}<span className="text-sm font-medium text-slate-400">/{data.riders.length}</span>
+                </div>
+              </div>
+
+              {/* Dark Forest-Green Hero Banner */}
+              <section className="relative overflow-hidden rounded-2xl bg-[#13241c] px-7 py-7 text-white sm:px-9 sm:py-8">
+                {/* Subtle topographic wave & route lines */}
+                <svg
+                  className="pointer-events-none absolute inset-0 h-full w-full opacity-50"
+                  viewBox="0 0 1200 240"
+                  preserveAspectRatio="xMidYMid slice"
+                  fill="none"
+                >
+                  <path
+                    d="M420 230C560 150 680 210 830 120C960 40 1070 110 1220 20"
+                    stroke="#335344"
+                    strokeWidth="1.2"
+                  />
+                  <path
+                    d="M360 250C510 120 670 190 850 90C990 10 1090 75 1230 5"
+                    stroke="#284236"
+                    strokeWidth="1.2"
+                  />
+                  <path
+                    d="M520 245C650 180 760 220 900 140C1015 75 1100 130 1220 65"
+                    stroke="#2b493b"
+                    strokeWidth="1.2"
+                  />
+                  <path
+                    d="M780 235L890 110L980 128L1085 28L1190 42"
+                    stroke="#c9a552"
+                    strokeWidth="1.6"
+                    strokeOpacity="0.65"
+                  />
+                  <circle cx="890" cy="110" r="4.5" fill="#13241c" stroke="#d8b35e" strokeWidth="2" />
+                  <circle cx="980" cy="128" r="4.5" fill="#13241c" stroke="#d8b35e" strokeWidth="2" />
+                  <circle cx="1085" cy="28" r="5" fill="#13241c" stroke="#d8b35e" strokeWidth="2" />
+                </svg>
+
+                <div className="relative flex flex-wrap items-end justify-between gap-4">
+                  <div className="max-w-xl space-y-2.5">
+                    <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-[#e0be69]">
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#e0be69]" />
+                      Electric Fleet Intelligence
                     </div>
+                    <h2 className="text-3xl font-bold tracking-tight sm:text-[36px] leading-tight">
+                      Move smarter. <span className="text-[#e0be69]">Go further.</span>
+                    </h2>
+                    <p className="text-sm text-[#c7d3cc]">
+                      Real-time visibility, smarter routes, and a more resilient Nagpur fleet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSection('tracking')}
+                      className="mt-2 inline-flex items-center gap-1.5 pt-1 text-sm font-semibold text-[#e0be69] hover:text-[#edd18a]"
+                    >
+                      Explore live tracking <ArrowRight className="h-4 w-4" />
+                    </button>
                   </div>
-                  <div className="p-4 bg-slate-50/40">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Verified Chargers</div>
-                    <div className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
-                      {stationOverview?.summary.verified_usable ?? 0}
-                      <span className="text-sm font-medium text-slate-400">/{stationOverview?.summary.total ?? 0}</span>
-                    </div>
-                  </div>
-                  <div className={`p-4 ${criticalCount > 0 ? 'bg-rose-50/70' : ''}`}>
-                    <div className={`text-[10px] font-semibold uppercase tracking-wider ${criticalCount > 0 ? 'text-rose-700' : 'text-slate-400'}`}>
-                      Critical Alerts
-                    </div>
-                    <div className={`mt-1 text-2xl font-bold tabular-nums ${criticalCount > 0 ? 'text-rose-600' : 'text-emerald-700'}`}>
-                      {criticalCount}
-                    </div>
+
+                  <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#d5dfd9] backdrop-blur-sm">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#6bc78b]" />
+                    Demo Telemetry
                   </div>
                 </div>
               </section>
 
-              {/* Visual Centrepiece: FLEET INTELLIGENCE Workspace (3 Coordinated Areas) */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-[#0b1220] px-5 py-3 text-white">
+              {/* 4 KPI Cards (Real Live Values) */}
+              <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl border border-[#e5e7df] bg-white p-5 space-y-3">
                   <div className="flex items-center gap-2.5">
-                    <Activity className="h-4 w-4 text-cyan-400" />
-                    <h2 className="text-xs font-bold uppercase tracking-[0.16em]">Fleet Intelligence</h2>
-                    <span className="rounded bg-white/10 px-2 py-0.5 text-[9.5px] font-medium text-slate-300">
-                      Rule-Based Decision Support
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#edf2ec] text-[#2c5e41]">
+                      <Truck className="h-4 w-4" />
                     </span>
+                    <span className="text-[13px] font-medium text-[#5c6a62]">Active vehicles</span>
                   </div>
-                  <div className="text-[10.5px] text-slate-300 tabular-nums">
-                    <span>Sim Step {data.simulation.tick_count}</span>
+                  <div className="text-[30px] font-bold tracking-tight text-[#16201b] tabular-nums leading-none">
+                    {activeVehicles} <span className="text-[#95a099] font-semibold">/ {totalVehicles}</span>
+                  </div>
+                  <div className="text-xs text-[#6e7b74] tabular-nums">
+                    <span className="font-semibold text-[#286643]">↗ {activePct}%</span> of demo fleet
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 divide-y divide-slate-200 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-                  {/* AREA 1: PRIORITY ALERTS */}
-                  <div className="p-5 lg:col-span-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Priority Alerts</h3>
-                      <span className="text-[11px] font-bold text-slate-700 tabular-nums">{priorityAlerts.length}</span>
-                    </div>
-                    <div className="space-y-2 max-h-[310px] overflow-y-auto drawer-scroll">
-                      {priorityAlerts.length === 0 ? (
-                        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-800">
-                          <CheckCircle2 className="mr-1.5 inline h-4 w-4" />
-                          No active fleet or charging alerts.
-                        </div>
-                      ) : (
-                        priorityAlerts.map((a) => (
-                          <button
-                            key={a.id}
-                            type="button"
-                            onClick={() => setSelectedAlert(a)}
-                            className={`w-full rounded-lg border p-3 text-left transition hover:shadow-sm ${
-                              a.severity === 'CRITICAL'
-                                ? 'border-rose-200 bg-rose-50/50 hover:border-rose-300'
-                                : a.severity === 'WARNING'
-                                ? 'border-amber-200 bg-amber-50/50 hover:border-amber-300'
-                                : 'border-cyan-200 bg-cyan-50/40 hover:border-cyan-300'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`text-[9.5px] font-extrabold uppercase tracking-wider ${
-                                a.severity === 'CRITICAL' ? 'text-rose-700'
-                                : a.severity === 'WARNING' ? 'text-amber-800'
-                                : 'text-cyan-800'
-                              }`}>
-                                {a.severity} · {a.entity}
-                              </span>
-                              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                            </div>
-                            <div className="mt-1 text-xs font-bold text-slate-900">{a.title}</div>
-                            <div className="mt-0.5 line-clamp-2 text-[10.5px] text-slate-600">{a.impact}</div>
-                          </button>
-                        ))
-                      )}
-                    </div>
+                <div className="rounded-2xl border border-[#e5e7df] bg-white p-5 space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e9f4ec] text-[#286643]">
+                      <BatteryCharging className="h-4 w-4" />
+                    </span>
+                    <span className="text-[13px] font-medium text-[#5c6a62]">Average battery</span>
+                  </div>
+                  <div className="text-[30px] font-bold tracking-tight text-[#16201b] tabular-nums leading-none">
+                    {avgBattery}%
+                  </div>
+                  <div className="text-xs text-[#6e7b74] tabular-nums">
+                    <span className="font-semibold text-[#286643]">
+                      {data.analytics.low_battery_count === 0 ? 'Healthy' : `${data.analytics.low_battery_count} low`}
+                    </span>{' '}
+                    · 20–80% guardrails
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#e5e7df] bg-white p-5 space-y-3">
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fbf2dc] text-[#946b18]">
+                      <Route className="h-4 w-4" />
+                    </span>
+                    <span className="text-[13px] font-medium text-[#5c6a62]">Distance today</span>
+                  </div>
+                  <div className="text-[30px] font-bold tracking-tight text-[#16201b] tabular-nums leading-none">
+                    {totalDistanceKm} <span className="text-lg font-semibold text-[#6f7c75]">km</span>
+                  </div>
+                  <div className="text-xs text-[#6e7b74] tabular-nums">
+                    <span className="font-semibold text-[#286643]">
+                      {distanceSavedKm > 0 ? `-${distanceSavedKm} km` : `${routeReductionPct}%`}
+                    </span>{' '}
+                    saved via batching
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    priorityAlerts.length > 0 ? setSelectedAlert(priorityAlerts[0]) : openLiveDrawer('activity')
+                  }
+                  className="rounded-2xl border border-[#e5e7df] bg-white p-5 text-left space-y-3 transition hover:border-[#d5d8ce]"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#fbeae7] text-[#a63a2e]">
+                      <AlertTriangle className="h-4 w-4" />
+                    </span>
+                    <span className="text-[13px] font-medium text-[#5c6a62]">Open alerts</span>
+                  </div>
+                  <div className="text-[30px] font-bold tracking-tight text-[#16201b] tabular-nums leading-none">
+                    {priorityAlerts.length}
+                  </div>
+                  <div className="text-xs text-[#6e7b74]">
+                    {priorityAlerts.length > 0 ? (
+                      <span className="font-semibold text-[#a63a2e]">
+                        {priorityAlerts[0].severity === 'CRITICAL' ? 'Attention needed' : 'Review queue'}
+                      </span>
+                    ) : (
+                      <span className="font-semibold text-[#286643]">All clear</span>
+                    )}{' '}
+                    · click to inspect
+                  </div>
+                </button>
+              </section>
+
+              {/* Delivery Flow & Bottleneck Intelligence (replaces Energy Usage) */}
+              <DeliveryFlowIntelligence
+                data={data}
+                customerOverview={customerOverview}
+                stationOverview={stationOverview}
+                onRefresh={refresh}
+                onViewRoute={(vehicleCode) => {
+                  if (vehicleCode) setSelectedEv(vehicleCode);
+                  setSection('routing');
+                }}
+              />
+            </>
+          )}
+
+          {/* ══════════════════ LIVE TRACKING (Reference Screenshot 2) ══════════════════ */}
+          {section === 'tracking' && (
+            <>
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h1 className="text-[30px] font-bold tracking-tight text-[#16201b] leading-tight">
+                    Live tracking
+                  </h1>
+                  <p className="mt-1 text-sm text-[#637069]">
+                    Explore vehicle positions and active routes across Nagpur.
+                  </p>
+                </div>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e9f4ec] px-3.5 py-1.5 text-xs font-semibold text-[#286643]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#2f7d52]" />
+                  Demo telemetry
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                {/* Large ORIGINAL UNTOUCHED FleetMap Card */}
+                <div className="rounded-2xl border border-[#e5e7df] bg-white p-5 space-y-3 lg:col-span-8">
+                  <div>
+                    <h3 className="text-base font-bold text-[#16201b]">Nagpur Metro Area</h3>
+                    <p className="text-xs text-[#637069]">
+                      Interactive fleet map &middot; vehicle positions are simulated.
+                    </p>
+                  </div>
+                  <div className="h-[520px] w-full overflow-hidden rounded-xl border border-[#e5e7df]">
+                    <FleetMap
+                      embedded
+                      depot={data.depot}
+                      vehicles={data.vehicles}
+                      orders={data.orders}
+                      stations={data.charging_stations}
+                      chargingSchedules={data.charging_schedules}
+                      selectedVehicleCode={selectedEv}
+                      onSelectVehicle={setSelectedEv}
+                      simulationActive={data.simulation.running}
+                      mapHeightClass="h-[520px]"
+                    />
+                  </div>
+                </div>
+
+                {/* Right Vehicles Panel */}
+                <div className="rounded-2xl border border-[#e5e7df] bg-white p-5 space-y-4 lg:col-span-4 self-start">
+                  <div>
+                    <h3 className="text-base font-bold text-[#16201b]">Vehicles</h3>
+                    <p className="text-xs text-[#637069] tabular-nums">
+                      {trackingVehicles.length} of {data.vehicles.length} vehicles
+                    </p>
                   </div>
 
-                  {/* AREA 2: CLEAN ACTIVE FLEET SNAPSHOT */}
-                  <div className="p-5 lg:col-span-5 space-y-3 bg-slate-50/30">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Fleet Snapshot</h3>
-                      <span className="text-[11px] text-slate-400 tabular-nums">{data.vehicles.length} EVs</span>
-                    </div>
-                    <div className="divide-y divide-slate-100 rounded-lg border border-slate-200/80 bg-white">
-                      {data.vehicles.slice(0, 4).map((v) => (
+                  <select
+                    value={trackingFilter}
+                    onChange={(e) => setTrackingFilter(e.target.value as typeof trackingFilter)}
+                    className="h-10 w-full rounded-xl border border-[#e5e7df] bg-white px-3 text-xs font-medium text-[#2a3630] focus:border-[#253730] focus:outline-none"
+                  >
+                    <option value="ALL">All statuses</option>
+                    <option value="On route">On route</option>
+                    <option value="Charging">Charging</option>
+                    <option value="Needs attention">Needs attention</option>
+                    <option value="Available">Available</option>
+                  </select>
+
+                  <div className="divide-y divide-[#eff1eb]">
+                    {trackingVehicles.map(({ v, pill, loc }) => {
+                      const active = selectedEv === v.code;
+                      return (
                         <button
                           key={v.code}
                           type="button"
-                          onClick={() => setSelectedEv(v.code)}
-                          className={`flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-slate-50 ${
-                            selectedEv === v.code ? 'bg-slate-50' : ''
+                          onClick={() => setSelectedEv(active ? null : v.code)}
+                          className={`flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-3 text-left transition ${
+                            active ? 'bg-[#f2f5ee]' : 'hover:bg-[#f9faf6]'
                           }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span
-                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[10px] font-bold text-white"
-                              style={{ backgroundColor: v.route_color }}
-                            >
-                              {v.code}
-                            </span>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <Truck className="h-4 w-4 shrink-0 text-[#596760]" />
                             <div className="min-w-0">
-                              <div className="truncate text-xs font-semibold text-slate-900">{v.rider_name}</div>
-                              <div className="truncate text-[10.5px] text-slate-500">
-                                {v.group_id ? `${v.group_id} · ${v.progress_percent.toFixed(0)}%` : v.status}
-                              </div>
+                              <div className="text-sm font-semibold text-[#16201b]">{v.code}</div>
+                              <div className="truncate text-xs text-[#6f7c75]">{loc}</div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
-                              <div
-                                className={`h-full rounded-full ${v.low_battery_warning ? 'bg-rose-500' : 'bg-emerald-500'}`}
-                                style={{ width: `${Math.max(4, Math.min(100, v.current_battery_percent))}%` }}
-                              />
-                            </div>
-                            <span className={`w-9 text-right text-xs font-semibold tabular-nums ${v.low_battery_warning ? 'text-rose-600' : 'text-slate-700'}`}>
-                              {v.current_battery_percent.toFixed(0)}%
-                            </span>
-                          </div>
+                          <span
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${pill.cls}`}
+                          >
+                            <span className={`h-1.5 w-1.5 rounded-full ${pill.dot}`} />
+                            {pill.label}
+                          </span>
                         </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* AREA 3: CHARGING RELIABILITY (Clean Aligned Rows) */}
-                  <div className="p-5 lg:col-span-3 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">Charging Reliability</h3>
-                      <button type="button" onClick={() => setSection('charging')} className="text-[11px] font-medium text-slate-600 hover:text-slate-900">
-                        Details →
-                      </button>
-                    </div>
-                    {stationOverview ? (
-                      <div className="divide-y divide-slate-100 text-xs">
-                        <div className="flex items-center justify-between py-2">
-                          <span className="inline-flex items-center gap-2 text-slate-600">
-                            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                            Verified Usable
-                          </span>
-                          <span className="font-semibold text-emerald-700 tabular-nums">{stationOverview.summary.verified_usable}</span>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <span className="inline-flex items-center gap-2 text-slate-600">
-                            <span className="h-2 w-2 rounded-full bg-rose-500" />
-                            Reported Faulty
-                          </span>
-                          <span className="font-semibold text-rose-700 tabular-nums">{stationOverview.summary.reported_faulty}</span>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <span className="inline-flex items-center gap-2 text-slate-600">
-                            <span className="h-2 w-2 rounded-full bg-slate-400" />
-                            Unknown Status
-                          </span>
-                          <span className="font-semibold text-slate-700 tabular-nums">{stationOverview.summary.unknown_status}</span>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <span className="text-slate-600">Requiring Verification</span>
-                          <span className="font-semibold text-slate-900 tabular-nums">{stationOverview.summary.requiring_verification}</span>
-                        </div>
-                        <div className="flex items-center justify-between py-2">
-                          <span className="text-slate-600">Affected EVs</span>
-                          <span className={`font-semibold tabular-nums ${stationOverview.summary.affected_vehicles.length > 0 ? 'text-rose-700' : 'text-slate-700'}`}>
-                            {stationOverview.summary.affected_vehicles.length > 0 ? stationOverview.summary.affected_vehicles.join(', ') : 'None'}
-                          </span>
-                        </div>
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-400">Loading station health…</p>
+                      );
+                    })}
+                    {trackingVehicles.length === 0 && (
+                      <p className="py-8 text-center text-xs text-[#7a867f]">No vehicles match this filter.</p>
                     )}
                   </div>
                 </div>
-              </section>
-
-              {/* Fleet Readiness Snapshot (Full Width — duplicate Operational Activity Timeline removed; lives in LIVE OPERATIONS!) */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-bold text-slate-900">Fleet Readiness Snapshot</h2>
-                  <button type="button" onClick={() => setSection('fleet')} className="text-xs font-medium text-slate-600 hover:text-slate-900">
-                    Open Full Fleet Workspace →
-                  </button>
-                </div>
-                <FleetStatusWorkspace
-                  vehicles={data.vehicles}
-                  chargingSchedules={data.charging_schedules}
-                  stations={stationOverview?.stations || []}
-                  backupPlans={backupPlans}
-                  busy={busy}
-                  onCharge={(code) => act(() => api.chargeEv(code))}
-                  onDrain={(code) => act(() => api.drainEv(code, 18), 'warn')}
-                  onPreviewRider={(code) => setPreviewEv(code)}
-                />
               </div>
             </>
           )}
 
-          {/* ── ORDERS & DELIVERIES (Customer Portal Orders + Grouping + Decision Matrix) ── */}
+          {/* ══════════════════ FLEET MANAGEMENT (Reference Screenshot 3) ══════════════════ */}
+          {section === 'fleet' && (
+            <FleetStatusWorkspace
+              vehicles={data.vehicles}
+              riders={data.riders}
+              chargingSchedules={data.charging_schedules}
+              stations={stationOverview?.stations || []}
+              backupPlans={backupPlans}
+              busy={busy}
+              initialSearch={globalSearch}
+              onCharge={(code) => act(() => api.chargeEv(code))}
+              onDrain={(code) => act(() => api.drainEv(code, 18), 'warn')}
+              onPreviewRider={(code) => setPreviewEv(code)}
+            />
+          )}
+
+          {/* ══════════════════ ROUTE OPTIMIZATION (Spec Section D) ══════════════════ */}
+          {section === 'routing' && (
+            <RouteOptimizationView
+              data={data}
+              customerOrders={customerOverview?.orders || []}
+              dispatchEval={dispatchEval}
+              busy={busy}
+              selectedVehicleCode={selectedEv}
+              onSelectVehicle={setSelectedEv}
+              onOptimize={() => act(() => api.autoDispatch())}
+              onGroupNearby={() => act(() => api.groupOrders())}
+              onGenerateCustomerRoute={async (orderCode) => {
+                setBusy(true);
+                try {
+                  const res = await api.managerGenerateCustomerRoute(orderCode);
+                  setCustomerOverview(res.overview);
+                  notify(res.message, 'ok');
+                  await refresh();
+                } catch (err) {
+                  notify(err instanceof Error ? err.message : 'Route generation failed', 'err');
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            />
+          )}
+
+          {/* ══════════════════ BATTERY & CHARGING ══════════════════ */}
+          {section === 'charging' && (
+            <div className="space-y-5">
+              <div>
+                <h1 className="text-[28px] font-bold tracking-tight text-[#16201b] leading-tight">
+                  Battery &amp; charging
+                </h1>
+                <p className="mt-1 text-sm text-[#637069]">
+                  Station reliability, staggered slots, and 20–80% battery health guardrails.
+                </p>
+              </div>
+              <ChargingReliabilityView
+                data={stationOverview}
+                busy={busy}
+                onUpdateStatus={async (code, payload) => {
+                  setBusy(true);
+                  try {
+                    const res = await api.updateStationStatus(code, payload);
+                    notify(
+                      `${code} updated to ${payload.reliability_status.replace('_', ' ')}` +
+                        (res.backup_plans_generated.length > 0
+                          ? ` — ${res.backup_plans_generated.length} backup plan(s) generated!`
+                          : '.'),
+                      payload.reliability_status === 'REPORTED_FAULTY' ? 'warn' : 'ok'
+                    );
+                    await refresh();
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Update failed', 'err');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                onGenerateBackup={async (code) => {
+                  setBusy(true);
+                  try {
+                    const res = await api.generateBackupPlans(code);
+                    setBackupPlans(res.plans);
+                    notify(`Generated ${res.generated.length} backup plan(s).`, 'ok');
+                  } catch (err) {
+                    notify(err instanceof Error ? err.message : 'Backup scan failed', 'err');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              />
+              <BatteryPanel vehicles={data.vehicles} model={data.battery_model} />
+              {data.charging_schedules.length > 0 && (
+                <section className="overflow-hidden rounded-2xl border border-[#e5e7df] bg-white">
+                  <div className="border-b border-[#eceee7] px-6 py-4">
+                    <h3 className="text-base font-bold text-[#16201b]">Staggered Charging Slots</h3>
+                    <p className="text-xs text-[#637069]">Routine charges are capped at 80% with zero port conflicts.</p>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[#eceee7] text-[11px] font-medium text-[#6e7a73]">
+                        <tr>
+                          <th className="px-6 py-3">Vehicle</th>
+                          <th className="px-4 py-3">Station</th>
+                          <th className="px-4 py-3">Port</th>
+                          <th className="px-4 py-3">Window</th>
+                          <th className="px-4 py-3">SOC Target</th>
+                          <th className="px-4 py-3">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#eff1eb] tabular-nums">
+                        {data.charging_schedules.map((s) => (
+                          <tr key={s.schedule_id}>
+                            <td className="px-6 py-3 font-semibold text-[#16201b]">{s.vehicle_code}</td>
+                            <td className="px-4 py-3 text-[#435149]">{s.station_name}</td>
+                            <td className="px-4 py-3 text-[#435149]">Port {s.port_number}</td>
+                            <td className="px-4 py-3 text-[#435149]">{s.start_time} – {s.end_time}</td>
+                            <td className="px-4 py-3 font-semibold text-[#286643]">
+                              {s.start_soc_percent}% → {s.target_soc_percent}%
+                            </td>
+                            <td className="px-4 py-3"><StatusBadge status={s.status} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
+
+          {/* ══════════════════ ANALYTICS ══════════════════ */}
+          {section === 'analytics' && (
+            <div className="space-y-5">
+              <div>
+                <h1 className="text-[28px] font-bold tracking-tight text-[#16201b] leading-tight">
+                  Analytics
+                </h1>
+                <p className="mt-1 text-sm text-[#637069]">
+                  Energy efficiency, CO₂ reduction, and EV-vs-petrol economics for Nagpur operations.
+                </p>
+              </div>
+              <PerformanceAnalyticsView
+                analytics={cmdAnalytics}
+                dashboard={data}
+                busy={busy}
+                onSaveAssumptions={async (updates) => {
+                  await act(() => api.updateBusinessAssumptions(updates));
+                }}
+                onResetAssumptions={async () => {
+                  await act(() => api.resetBusinessAssumptions());
+                }}
+              />
+            </div>
+          )}
+
+          {/* ══════════════════ ORDERS & DELIVERIES (Preserved Full Workflow) ══════════════════ */}
           {section === 'orders' && (
             <div className="space-y-5">
+              <div>
+                <h1 className="text-[28px] font-bold tracking-tight text-[#16201b] leading-tight">
+                  Orders &amp; deliveries
+                </h1>
+                <p className="mt-1 text-sm text-[#637069]">
+                  Manage live customer orders, geographic batching, and EV-rider dispatch decisions.
+                </p>
+              </div>
+
               <ManagerCustomerOrdersPanel
                 overview={customerOverview}
                 busy={busy}
@@ -782,7 +1184,10 @@ export const ManagerDashboard: React.FC = () => {
                   try {
                     const res = await api.managerRetryPendingOrders();
                     setCustomerOverview(res.overview);
-                    notify(`Retried pending customer orders — assigned ${res.assigned_count}.`, res.assigned_count > 0 ? 'ok' : 'warn');
+                    notify(
+                      `Retried pending customer orders — assigned ${res.assigned_count}.`,
+                      res.assigned_count > 0 ? 'ok' : 'warn'
+                    );
                     await refresh();
                   } catch (err) {
                     notify(err instanceof Error ? err.message : 'Retry failed', 'err');
@@ -857,16 +1262,26 @@ export const ManagerDashboard: React.FC = () => {
                 }}
               />
 
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#e5e7df] bg-white px-5 py-4">
                 <div>
-                  <h3 className="text-sm font-bold text-slate-900">Fleet Dispatch Groups &amp; Route Optimisation</h3>
-                  <p className="text-xs text-slate-500">Group pending deliveries geographically and review per-EV decision matrices.</p>
+                  <h3 className="text-sm font-bold text-[#16201b]">Fleet Dispatch Groups &amp; Route Optimisation</h3>
+                  <p className="text-xs text-[#637069]">
+                    Group pending deliveries geographically and review per-EV decision matrices.
+                  </p>
                 </div>
                 <div className="flex gap-2">
-                  <button disabled={busy} onClick={() => act(() => api.groupOrders())} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
-                    <Layers className="h-3.5 w-3.5 text-cyan-600" /> Group Nearby
+                  <button
+                    disabled={busy}
+                    onClick={() => act(() => api.groupOrders())}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[#e5e7df] bg-white px-3 py-2 text-xs font-semibold text-[#2a3630] hover:bg-[#f6f7f2] disabled:opacity-50"
+                  >
+                    <Layers className="h-3.5 w-3.5 text-[#286643]" /> Group Nearby
                   </button>
-                  <button disabled={busy} onClick={() => act(() => api.autoDispatch())} className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
+                  <button
+                    disabled={busy}
+                    onClick={() => act(() => api.autoDispatch())}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#d8b35e] px-3.5 py-2 text-xs font-semibold text-[#111d18] hover:bg-[#c9a24b] disabled:opacity-50"
+                  >
                     <Sparkles className="h-3.5 w-3.5" /> Auto-Dispatch
                   </button>
                 </div>
@@ -875,18 +1290,37 @@ export const ManagerDashboard: React.FC = () => {
               {unassignedGroups.length > 0 && (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {unassignedGroups.map((g) => (
-                    <div key={g.group_id} className="rounded-xl border border-slate-200 border-l-4 border-l-cyan-500 bg-white p-4 space-y-2.5">
+                    <div
+                      key={g.group_id}
+                      className="rounded-2xl border border-[#e5e7df] border-l-4 border-l-[#d8b35e] bg-white p-4 space-y-2.5"
+                    >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-slate-900">{g.group_id} · {g.zones.join(' → ')}</span>
-                        <span className="text-xs font-semibold text-slate-500 tabular-nums">{g.total_boxes} boxes · {g.round_trip_distance_km ?? g.total_distance_km} km RT</span>
+                        <span className="text-sm font-bold text-[#16201b]">
+                          {g.group_id} · {g.zones.join(' → ')}
+                        </span>
+                        <span className="text-xs font-semibold text-[#637069] tabular-nums">
+                          {g.total_boxes} boxes · {g.round_trip_distance_km ?? g.total_distance_km} km RT
+                        </span>
                       </div>
-                      <p className="text-xs text-slate-600">{g.explanation}</p>
+                      <p className="text-xs text-[#5d6a63]">{g.explanation}</p>
                       <div className="flex items-center gap-2 pt-1">
-                        <select value={overridePick[g.group_id] || ''} onChange={(e) => setOverridePick((p) => ({ ...p, [g.group_id]: e.target.value }))} className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs">
+                        <select
+                          value={overridePick[g.group_id] || ''}
+                          onChange={(e) => setOverridePick((p) => ({ ...p, [g.group_id]: e.target.value }))}
+                          className="rounded-xl border border-[#e5e7df] bg-[#fafbf8] px-2.5 py-1.5 text-xs"
+                        >
                           <option value="">Auto (Best EV + Rider)</option>
-                          {data.vehicles.map((v) => <option key={v.code} value={v.code}>Override: {v.code} ({v.current_battery_percent.toFixed(0)}%)</option>)}
+                          {data.vehicles.map((v) => (
+                            <option key={v.code} value={v.code}>
+                              Override: {v.code} ({v.current_battery_percent.toFixed(0)}%)
+                            </option>
+                          ))}
                         </select>
-                        <button disabled={busy} onClick={() => act(() => api.allocateGroup(g.group_id, overridePick[g.group_id] || undefined))} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700">
+                        <button
+                          disabled={busy}
+                          onClick={() => act(() => api.allocateGroup(g.group_id, overridePick[g.group_id] || undefined))}
+                          className="rounded-xl bg-[#14211b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1f3229]"
+                        >
                           Offer to Rider
                         </button>
                       </div>
@@ -895,15 +1329,15 @@ export const ManagerDashboard: React.FC = () => {
                 </div>
               )}
 
-              {/* Existing Route Optimization & Decision Matrix */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3.5">
-                  <h3 className="text-sm font-bold text-slate-900">Route Optimisation &amp; Decision Matrix</h3>
-                  <span className="rounded-md bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums">
-                    Total Saved: {(data.analytics.total_distance_saved_km ?? 0).toFixed(2)} km ({data.analytics.route_reduction_pct ?? 0}%)
+              <section className="rounded-2xl border border-[#e5e7df] bg-white overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#eceee7] px-5 py-3.5">
+                  <h3 className="text-sm font-bold text-[#16201b]">Route Optimisation &amp; Decision Matrix</h3>
+                  <span className="rounded-full bg-[#e9f4ec] px-3 py-1 text-[11px] font-semibold text-[#286643] tabular-nums">
+                    Total Saved: {(data.analytics.total_distance_saved_km ?? 0).toFixed(2)} km (
+                    {data.analytics.route_reduction_pct ?? 0}%)
                   </span>
                 </div>
-                <div className="divide-y divide-slate-100">
+                <div className="divide-y divide-[#eff1eb]">
                   {data.groups.map((g) => {
                     const hasMatrix = Boolean(g.decision_matrix && g.decision_matrix.length > 0);
                     const open = Boolean(expandedMatrix[g.group_id]);
@@ -911,21 +1345,27 @@ export const ManagerDashboard: React.FC = () => {
                       <div key={g.group_id} className="p-4 space-y-2">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-slate-900">{g.group_id}</span>
-                            <span className="text-xs text-slate-600">{g.zones.join(' → ')}</span>
+                            <span className="text-xs font-bold text-[#16201b]">{g.group_id}</span>
+                            <span className="text-xs text-[#5d6a63]">{g.zones.join(' → ')}</span>
                             {g.vehicle_code ? (
-                              <span className="rounded bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white">{g.vehicle_code} · {g.rider_name}</span>
+                              <span className="rounded-full bg-[#14211b] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                                {g.vehicle_code} · {g.rider_name}
+                              </span>
                             ) : (
-                              <span className="rounded bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">Pending</span>
+                              <span className="rounded-full bg-[#fbf2dc] px-2.5 py-0.5 text-[10px] font-bold text-[#946b18]">
+                                Pending
+                              </span>
                             )}
                           </div>
                           <div className="flex items-center gap-2 text-[11px] tabular-nums">
-                            <span className="text-emerald-700 font-semibold">-{(g.distance_saved_km ?? 0).toFixed(2)} km ({g.reduction_pct ?? 0}%)</span>
+                            <span className="font-semibold text-[#286643]">
+                              -{(g.distance_saved_km ?? 0).toFixed(2)} km ({g.reduction_pct ?? 0}%)
+                            </span>
                             {hasMatrix && (
                               <button
                                 type="button"
                                 onClick={() => setExpandedMatrix((m) => ({ ...m, [g.group_id]: !open }))}
-                                className="inline-flex items-center gap-1 rounded border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#e5e7df] px-2 py-1 text-[11px] font-semibold text-[#4f5d56] hover:bg-[#f6f7f2]"
                               >
                                 {open ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />} Matrix
                               </button>
@@ -933,9 +1373,9 @@ export const ManagerDashboard: React.FC = () => {
                           </div>
                         </div>
                         {hasMatrix && open && (
-                          <div className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50/50">
+                          <div className="overflow-x-auto rounded-xl border border-[#e5e7df] bg-[#fafbf8]">
                             <table className="w-full text-left text-[11px]">
-                              <thead className="bg-slate-100 text-[10px] uppercase text-slate-500">
+                              <thead className="bg-[#f2f4ee] text-[10px] uppercase text-[#6e7a73]">
                                 <tr>
                                   <th className="px-3 py-2">EV / Rider</th>
                                   <th className="px-3 py-2 text-right">SOC</th>
@@ -944,14 +1384,43 @@ export const ManagerDashboard: React.FC = () => {
                                   <th className="px-3 py-2">Outcome</th>
                                 </tr>
                               </thead>
-                              <tbody className="divide-y divide-slate-200/70">
+                              <tbody className="divide-y divide-[#eceee7]">
                                 {g.decision_matrix!.map((row) => (
-                                  <tr key={row.vehicle_code} className={row.selected ? 'bg-emerald-50/70' : row.passed ? 'bg-white' : 'bg-rose-50/40'}>
-                                    <td className="px-3 py-2 font-bold text-slate-900">{row.vehicle_code} ({row.rider_name})</td>
-                                    <td className="px-3 py-2 text-right tabular-nums">{row.current_soc_percent.toFixed(1)}%</td>
-                                    <td className="px-3 py-2 text-center">{row.checks.rider_available ? <CheckCircle2 className="inline h-3.5 w-3.5 text-emerald-600" /> : <XCircle className="inline h-3.5 w-3.5 text-rose-500" />}</td>
-                                    <td className="px-3 py-2 text-center">{row.checks.round_trip_reserve_ok ? <CheckCircle2 className="inline h-3.5 w-3.5 text-emerald-600" /> : <XCircle className="inline h-3.5 w-3.5 text-rose-500" />}</td>
-                                    <td className="px-3 py-2">{row.selected ? <strong className="text-emerald-700">SELECTED</strong> : row.passed ? 'Eligible' : <span className="text-rose-700">{row.rejection_reasons.join('; ')}</span>}</td>
+                                  <tr
+                                    key={row.vehicle_code}
+                                    className={
+                                      row.selected ? 'bg-[#e9f4ec]/60' : row.passed ? 'bg-white' : 'bg-[#fbeae7]/50'
+                                    }
+                                  >
+                                    <td className="px-3 py-2 font-bold text-[#16201b]">
+                                      {row.vehicle_code} ({row.rider_name})
+                                    </td>
+                                    <td className="px-3 py-2 text-right tabular-nums">
+                                      {row.current_soc_percent.toFixed(1)}%
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
+                                      {row.checks.rider_available ? (
+                                        <CheckCircle2 className="inline h-3.5 w-3.5 text-[#2f7d52]" />
+                                      ) : (
+                                        <XCircle className="inline h-3.5 w-3.5 text-[#c0483a]" />
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2 text-center">
+                                      {row.checks.round_trip_reserve_ok ? (
+                                        <CheckCircle2 className="inline h-3.5 w-3.5 text-[#2f7d52]" />
+                                      ) : (
+                                        <XCircle className="inline h-3.5 w-3.5 text-[#c0483a]" />
+                                      )}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      {row.selected ? (
+                                        <strong className="text-[#286643]">SELECTED</strong>
+                                      ) : row.passed ? (
+                                        'Eligible'
+                                      ) : (
+                                        <span className="text-[#a63a2e]">{row.rejection_reasons.join('; ')}</span>
+                                      )}
+                                    </td>
                                   </tr>
                                 ))}
                               </tbody>
@@ -964,26 +1433,38 @@ export const ManagerDashboard: React.FC = () => {
                 </div>
               </section>
 
-              {/* Fleet Orders Table (no Sim POS reference) */}
-              <section className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                <div className="border-b border-slate-100 px-5 py-3.5">
-                  <h3 className="text-sm font-bold text-slate-900">Active &amp; Scheduled Fleet Orders</h3>
-                  <p className="text-xs text-slate-500">Customer-created orders appear in the real-time panel above.</p>
+              <section className="rounded-2xl border border-[#e5e7df] bg-white overflow-hidden">
+                <div className="border-b border-[#eceee7] px-5 py-3.5">
+                  <h3 className="text-sm font-bold text-[#16201b]">Active &amp; Scheduled Fleet Orders</h3>
+                  <p className="text-xs text-[#637069]">
+                    Customer-created orders appear in the real-time panel above.
+                  </p>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-[10px] font-semibold uppercase text-slate-500">
-                      <tr><th className="px-4 py-2.5">Order</th><th className="px-4 py-2.5">Area</th><th className="px-4 py-2.5">Group / Stop</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5">EV</th><th className="px-4 py-2.5">Boxes / km</th></tr>
+                    <thead className="bg-[#f6f7f2] text-[10px] font-semibold uppercase text-[#6e7a73]">
+                      <tr>
+                        <th className="px-4 py-2.5">Order</th>
+                        <th className="px-4 py-2.5">Area</th>
+                        <th className="px-4 py-2.5">Group / Stop</th>
+                        <th className="px-4 py-2.5">Status</th>
+                        <th className="px-4 py-2.5">EV</th>
+                        <th className="px-4 py-2.5">Boxes / km</th>
+                      </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#eff1eb]">
                       {data.orders.map((o) => (
                         <tr key={o.delivery_id}>
-                          <td className="px-4 py-2.5 font-bold text-slate-900">#{o.delivery_id}</td>
-                          <td className="px-4 py-2.5 font-medium text-slate-800">{o.customer_zone}</td>
-                          <td className="px-4 py-2.5 text-slate-600">{o.group_id ? `${o.group_id} · Stop ${o.sequence_index || 1}` : '—'}</td>
+                          <td className="px-4 py-2.5 font-bold text-[#16201b]">#{o.delivery_id}</td>
+                          <td className="px-4 py-2.5 font-medium text-[#2a3630]">{o.customer_zone}</td>
+                          <td className="px-4 py-2.5 text-[#5d6a63]">
+                            {o.group_id ? `${o.group_id} · Stop ${o.sequence_index || 1}` : '—'}
+                          </td>
                           <td className="px-4 py-2.5"><StatusBadge status={o.lifecycle} /></td>
-                          <td className="px-4 py-2.5 font-bold text-slate-800">{o.assigned_vehicle_code || '—'}</td>
-                          <td className="px-4 py-2.5 text-slate-500 tabular-nums">{o.box_count} · {o.distance_from_shop_km} km</td>
+                          <td className="px-4 py-2.5 font-bold text-[#16201b]">{o.assigned_vehicle_code || '—'}</td>
+                          <td className="px-4 py-2.5 text-[#637069] tabular-nums">
+                            {o.box_count} · {o.distance_from_shop_km} km
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -993,77 +1474,10 @@ export const ManagerDashboard: React.FC = () => {
             </div>
           )}
 
-          {/* ── FLEET MANAGEMENT ── */}
-          {section === 'fleet' && (
-            <div className="space-y-5">
-              <FleetStatusWorkspace
-                vehicles={data.vehicles}
-                chargingSchedules={data.charging_schedules}
-                stations={stationOverview?.stations || []}
-                backupPlans={backupPlans}
-                busy={busy}
-                onCharge={(code) => act(() => api.chargeEv(code))}
-                onDrain={(code) => act(() => api.drainEv(code, 18), 'warn')}
-                onPreviewRider={(code) => setPreviewEv(code)}
-              />
-              <BatteryPanel vehicles={data.vehicles} model={data.battery_model} />
-            </div>
-          )}
-
-          {/* ── CHARGING RELIABILITY ── */}
-          {section === 'charging' && (
-            <ChargingReliabilityView
-              data={stationOverview}
-              busy={busy}
-              onUpdateStatus={async (code, payload) => {
-                setBusy(true);
-                try {
-                  const res = await api.updateStationStatus(code, payload);
-                  notify(
-                    `${code} updated to ${payload.reliability_status.replace('_', ' ')}` +
-                      (res.backup_plans_generated.length > 0 ? ` — ${res.backup_plans_generated.length} backup plan(s) generated!` : '.'),
-                    payload.reliability_status === 'REPORTED_FAULTY' ? 'warn' : 'ok'
-                  );
-                  await refresh();
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : 'Update failed', 'err');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              onGenerateBackup={async (code) => {
-                setBusy(true);
-                try {
-                  const res = await api.generateBackupPlans(code);
-                  setBackupPlans(res.plans);
-                  notify(`Generated ${res.generated.length} backup plan(s).`, 'ok');
-                } catch (err) {
-                  notify(err instanceof Error ? err.message : 'Backup scan failed', 'err');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            />
-          )}
-
-          {/* ── PERFORMANCE ANALYTICS ── */}
-          {section === 'analytics' && (
-            <PerformanceAnalyticsView
-              analytics={cmdAnalytics}
-              dashboard={data}
-              busy={busy}
-              onSaveAssumptions={async (updates) => {
-                await act(() => api.updateBusinessAssumptions(updates));
-              }}
-              onResetAssumptions={async () => {
-                await act(() => api.resetBusinessAssumptions());
-              }}
-            />
-          )}
         </main>
       </div>
 
-      {/* Existing separate map lives cleanly in the persistent right-edge drawer (NO duplicate map on overview!) */}
+      {/* Existing Live Operations Drawer preserved 100% untouched */}
       <LiveOperationsDrawer
         open={liveDrawerOpen}
         onOpen={openLiveDrawer}

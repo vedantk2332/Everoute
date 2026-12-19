@@ -1,0 +1,28 @@
+# Dependencies & environments
+node_modules/
+frontend/node_modules/
+backend/.venv/
+.venv/
+
+# Build & caches
+frontend/dist/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+frontend/tsconfig.tsbuildinfo
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+backend/.jwt_secret
+
+# Generated runtime databases & state
+backend/*.db
+backend/*.sqlite3
+backend/app/platform_state.json
+backend/app/.everoute_state_*.tmp
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db

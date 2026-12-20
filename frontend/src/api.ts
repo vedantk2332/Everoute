@@ -37,7 +37,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(path, { ...options, headers });
+ const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   if (res.status === 401) {
     setStoredToken(null);
     window.dispatchEvent(new CustomEvent('everoute:unauthorized'));
